@@ -178,15 +178,10 @@ is active; otherwise use an empty body."
   (eds-org/maybe-add-filetags (plist-get org-capture-plist :key)
                               (plist-get org-capture-plist :annotation)))
 
-(defvar eds-org-capture--vulpea-autosync-ready nil
-  "Whether Vulpea setup has enabled autosync for this session.")
-
 (defun eds-org-capture-setup-org ()
   "Set the Org capture menu after configuring its file destinations."
   (setopt org-capture-templates
-          `(,@(when eds-org-capture--vulpea-autosync-ready
-                (list (eds-org-capture--meeting-template)))
-            ("t" "Todo" entry (file eds-org-index-file)
+          '(("t" "Todo" entry (file eds-org-index-file)
              "* TODO %?\n SCHEDULED: %t\n %a")
             ("w" "Work note" entry (file org-default-notes-file)
              "* %?\n %U\n %a")
@@ -208,7 +203,11 @@ is active; otherwise use an empty body."
            :target
            (file+head
             "%<%Y%m%d%H%M%S>-${slug}.org"
-            ,(concat "#+title: ${title}"
+            ,(concat ":PROPERTIES:"
+                     "\n:CREATED: %<%FT%T%z>"
+                     "\n:CATEGORY: Meeting"
+                     "\n:END:"
+                     "\n#+title: ${title}"
                      "\n#+filetags: :meeting:"
                      "\n#+startup: content"
                      "\n* Actions\n"))
@@ -271,28 +270,10 @@ is active; otherwise use an empty body."
                             "\n\n* Actions\n* Notes\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n"
                           "\n")))))
 
-(defun eds-org-capture--meeting-template ()
-  "Return the Org capture template for a Vulpea meeting note."
-  '("m" "meeting" entry
-    (file (lambda ()
-            (vulpea-note-path
-             (vulpea-create
-              "Meeting notes"
-              nil
-              :tags '("meeting")
-              :properties (list (cons "CREATED" (format-time-string "%FT%T%z"))
-                                (cons "CATEGORY" "Meeting"))))))
-    "* Actions\n* Notes\n%u\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n%?"))
-
 (defun eds-org-capture-setup-vulpea ()
-  "Install Vulpea note defaults and enable autosync after Vulpea setup.
-After autosync enables successfully, offer Org meeting capture for the
-rest of the session, even if autosync is later turned off."
+  "Install Vulpea note defaults and enable autosync after Vulpea setup."
   (eds-org-capture--register-vulpea-defaults)
-  (vulpea-db-autosync-mode +1)
-  (when vulpea-db-autosync-mode
-    (setq eds-org-capture--vulpea-autosync-ready t)
-    (eds-org-capture-setup-org)))
+  (vulpea-db-autosync-mode +1))
 
 (provide 'eds-org-capture)
 ;;; eds-org-capture.el ends here

@@ -40,7 +40,6 @@
          (org-capture-plist nil)
          (org-capture-current-plist nil)
          (org-capture-last-stored-marker (make-marker))
-         (eds-org-capture--vulpea-autosync-ready nil)
          (variables '(org-capture-templates org-roam-capture-templates
                       org-roam-capture-ref-templates vulpea-create-default-function))
          (defaults (mapcar (lambda (variable)
@@ -73,41 +72,16 @@
        (expect org-roam-capture-new-node-hook :to-equal '(eds-org/ensure-capture-category))
        (expect org-capture-before-finalize-hook :to-equal '(eds-org-capture-before-finalize)))))
 
-  (it "keeps the ordinary menu if autosync startup signals an error"
+  (it "enables autosync after installing Vulpea defaults, idempotently"
     (eds-test-with-capture-directory
      (lambda (_directory)
-       (eds-org-capture-setup-org)
-       (spy-on 'vulpea-db-sync--start :and-call-fake
-               (lambda () (error "Autosync startup failed")))
-       (expect (eds-org-capture-setup-vulpea) :to-throw 'error '("Autosync startup failed"))
-       (eds-org-capture-setup-org)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p")))))
-
-  (it "keeps the ordinary menu if enabling autosync leaves the mode off"
-    (eds-test-with-capture-directory
-     (lambda (_directory)
-       (eds-org-capture-setup-org)
-       (spy-on 'vulpea-db-sync--start :and-call-fake
-               (lambda () (setq vulpea-db-autosync-mode nil)))
-       (eds-org-capture-setup-vulpea)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p")))))
-
-  (it "adds one meeting entry after startup and keeps it after autosync is disabled"
-    (eds-test-with-capture-directory
-     (lambda (_directory)
-       (eds-org-capture-setup-org)
        (set-default 'vulpea-create-default-function nil)
        (spy-on 'vulpea-db-sync--start :and-call-fake
                (lambda () (expect vulpea-create-default-function :to-be-truthy)))
-       (spy-on 'vulpea-db-sync--stop)
+       (eds-org-capture-setup-vulpea)
        (eds-org-capture-setup-vulpea)
        (expect 'vulpea-db-sync--start :to-have-been-called)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))
-       (eds-org-capture-setup-vulpea)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))
-       (vulpea-db-autosync-mode -1)
-       (eds-org-capture-setup-org)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))))))
+       (expect (mapcar #'car org-capture-templates) :not :to-contain "m")))))
 
 (describe "eds-org-capture Org-roam lifecycle"
   (it "finalizes a new node with a prompted CATEGORY"
@@ -185,16 +159,13 @@
              (expect (vulpea-buffer-tags-get) :to-equal (if meeting '("meeting") nil))
              (when meeting (expect (buffer-string) :to-match "\\* Actions")))))))))
 
-(describe "eds-org-capture Vulpea meeting capture"
-  (it "finalizes Org's meeting template with explicit CATEGORY and consistent meeting tag"
+(describe "eds-org-capture Org-roam meeting capture"
+  (it "finalizes the meeting template with explicit CATEGORY, CREATED and meeting tag"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-setup-org)
        (eds-org-capture-setup-org-roam)
-       (spy-on 'vulpea-db-sync--start)
-       (eds-org-capture-setup-vulpea)
        (spy-on 'eds-org/read-category :and-return-value "Unexpected")
-       (org-capture nil "m")
+       (org-roam-capture- :keys "m" :node (org-roam-node-create :title "Weekly sync"))
        (org-capture-finalize)
        (expect 'eds-org/read-category :not :to-have-been-called)
        (let ((files (directory-files directory t "\\.org$")))
@@ -204,6 +175,7 @@
            (org-mode)
            (goto-char (point-min))
            (expect (eds-org/explicit-category) :to-equal "Meeting")
+           (expect (buffer-string) :to-match ":CREATED: [0-9]\\{4\\}-")
            (expect (vulpea-buffer-tags-get) :to-equal '("meeting"))
            (expect (buffer-string) :to-match "\\* Actions")))))))
 
