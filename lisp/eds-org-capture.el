@@ -38,6 +38,9 @@
 (require 'seq)
 (require 'subr-x)
 
+(defvar vulpea-db-autosync-mode)
+(declare-function vulpea-db-autosync-mode "vulpea-db-sync" (&optional arg))
+
 (defun eds-org/get-link-from-link (link)
   "Extract the URL from an org-roam LINK.
 
@@ -178,8 +181,8 @@ is active; otherwise use an empty body."
 (defvar eds-org-capture--vulpea-autosync-ready nil
   "Whether Vulpea setup has enabled autosync for this session.")
 
-(defun eds-org-capture--register-org-templates ()
-  "Set the Org capture menu for the current readiness state."
+(defun eds-org-capture-setup-org ()
+  "Set the Org capture menu after configuring its file destinations."
   (setopt org-capture-templates
           `(,@(when eds-org-capture--vulpea-autosync-ready
                 (list (eds-org-capture--meeting-template)))
@@ -190,7 +193,7 @@ is active; otherwise use an empty body."
             ("p" "Personal note" entry (file eds-org-personal-file)
              "* %?\n %U\n %a"))))
 
-(defun eds-org-capture--register-roam-templates ()
+(defun eds-org-capture-setup-org-roam ()
   "Register Org-roam capture policy after Org-roam loads."
   (add-hook 'org-roam-capture-new-node-hook #'eds-org/ensure-capture-category)
   (add-hook 'org-capture-before-finalize-hook #'eds-org-capture-before-finalize)
@@ -281,20 +284,15 @@ is active; otherwise use an empty body."
                                 (cons "CATEGORY" "Meeting"))))))
     "* Actions\n* Notes\n%u\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n%?"))
 
-(defun eds-org-capture-notify-ready (stage)
-  "Register capture policy for package setup STAGE without loading packages.
-Report `org' and `org-roam' from their package configuration.
-Report `vulpea' after configuring Vulpea but before enabling autosync,
-and `vulpea-autosync' after enabling autosync.  Org setup must precede
-Vulpea autosync setup.  Repeated notifications do not duplicate entries or hooks."
-  (pcase stage
-    ('org (eds-org-capture--register-org-templates))
-    ('org-roam (eds-org-capture--register-roam-templates))
-    ('vulpea (eds-org-capture--register-vulpea-defaults))
-    ('vulpea-autosync
-     (setq eds-org-capture--vulpea-autosync-ready t)
-     (eds-org-capture--register-org-templates))
-    (_ (error "Unknown capture setup stage: %S" stage))))
+(defun eds-org-capture-setup-vulpea ()
+  "Install Vulpea note defaults and enable autosync after Vulpea setup.
+After autosync enables successfully, offer Org meeting capture for the
+rest of the session, even if autosync is later turned off."
+  (eds-org-capture--register-vulpea-defaults)
+  (vulpea-db-autosync-mode +1)
+  (when vulpea-db-autosync-mode
+    (setq eds-org-capture--vulpea-autosync-ready t)
+    (eds-org-capture-setup-org)))
 
 (provide 'eds-org-capture)
 ;;; eds-org-capture.el ends here

@@ -25,6 +25,7 @@
          (vulpea-db-location (expand-file-name "vulpea.db" directory))
          (vulpea-db--connection nil)
          (vulpea-db-sync-directories (list directory))
+         (vulpea-db-autosync-mode nil)
          (org-id-method 'ts)
          (org-id-locations nil)
          (org-id-locations-file (expand-file-name "ids" directory))
@@ -62,36 +63,57 @@
   (it "registers exact key sets and installs hooks idempotently"
     (eds-test-with-capture-directory
      (lambda (_directory)
-       (eds-org-capture-notify-ready 'org)
+       (eds-org-capture-setup-org)
        (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p"))
-       (eds-org-capture-notify-ready 'org-roam)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
+       (eds-org-capture-setup-org-roam)
        (expect (mapcar #'car org-roam-capture-templates)
                :to-equal '("d" "m" "t" "x" "i"))
        (expect (mapcar #'car org-roam-capture-ref-templates) :to-equal '("r" "T"))
        (expect org-roam-capture-new-node-hook :to-equal '(eds-org/ensure-capture-category))
-       (expect org-capture-before-finalize-hook :to-equal '(eds-org-capture-before-finalize))
-       (eds-org-capture-notify-ready 'vulpea-autosync)
-       (eds-org-capture-notify-ready 'vulpea-autosync)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p")))))
+       (expect org-capture-before-finalize-hook :to-equal '(eds-org-capture-before-finalize)))))
 
-  (it "keeps one Vulpea meeting entry when Org setup is reapplied"
+  (it "keeps the ordinary menu if autosync startup signals an error"
     (eds-test-with-capture-directory
      (lambda (_directory)
-       (eds-org-capture-notify-ready 'org)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p"))
-       (eds-org-capture-notify-ready 'vulpea)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p"))
-       (eds-org-capture-notify-ready 'vulpea-autosync)
+       (eds-org-capture-setup-org)
+       (spy-on 'vulpea-db-sync--start :and-call-fake
+               (lambda () (error "Autosync startup failed")))
+       (expect (eds-org-capture-setup-vulpea) :to-throw 'error '("Autosync startup failed"))
+       (eds-org-capture-setup-org)
+       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p")))))
+
+  (it "keeps the ordinary menu if enabling autosync leaves the mode off"
+    (eds-test-with-capture-directory
+     (lambda (_directory)
+       (eds-org-capture-setup-org)
+       (spy-on 'vulpea-db-sync--start :and-call-fake
+               (lambda () (setq vulpea-db-autosync-mode nil)))
+       (eds-org-capture-setup-vulpea)
+       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p")))))
+
+  (it "adds one meeting entry after startup and keeps it after autosync is disabled"
+    (eds-test-with-capture-directory
+     (lambda (_directory)
+       (eds-org-capture-setup-org)
+       (set-default 'vulpea-create-default-function nil)
+       (spy-on 'vulpea-db-sync--start :and-call-fake
+               (lambda () (expect vulpea-create-default-function :to-be-truthy)))
+       (spy-on 'vulpea-db-sync--stop)
+       (eds-org-capture-setup-vulpea)
+       (expect 'vulpea-db-sync--start :to-have-been-called)
        (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))
-       (eds-org-capture-notify-ready 'org)
+       (eds-org-capture-setup-vulpea)
+       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))
+       (vulpea-db-autosync-mode -1)
+       (eds-org-capture-setup-org)
        (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))))))
 
 (describe "eds-org-capture Org-roam lifecycle"
   (it "finalizes a new node with a prompted CATEGORY"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
        (spy-on 'eds-org/read-category :and-return-value "Research")
        (org-roam-capture- :keys "d" :node (org-roam-node-create :title "Research note"))
        (org-capture-finalize)
@@ -109,7 +131,7 @@
   (it "keeps an explicit file CATEGORY without prompting"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
        (let* ((file (expand-file-name "existing.org" directory))
               (id (org-id-new)))
          (with-temp-file file
@@ -129,7 +151,7 @@
   (it "stores a reference and applies URL tags during finalization"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
        (spy-on 'eds-org/read-category :and-return-value "Work")
        (org-roam-protocol-open-ref
         '(:template "r" :title "Design - Confluence"
@@ -149,7 +171,8 @@
   (it "creates Note and Meeting files with distinct defaults"
     (eds-test-with-capture-directory
      (lambda (_directory)
-       (eds-org-capture-notify-ready 'vulpea)
+       (spy-on 'vulpea-db-sync--start)
+       (eds-org-capture-setup-vulpea)
        (dolist (title '("Ordinary note" "Project meeting"))
          (let* ((meeting (string-match-p "meeting" title))
                 (note (vulpea-create title)))
@@ -166,10 +189,10 @@
   (it "finalizes Org's meeting template with explicit CATEGORY and consistent meeting tag"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org)
-       (eds-org-capture-notify-ready 'org-roam)
-       (eds-org-capture-notify-ready 'vulpea)
-       (eds-org-capture-notify-ready 'vulpea-autosync)
+       (eds-org-capture-setup-org)
+       (eds-org-capture-setup-org-roam)
+       (spy-on 'vulpea-db-sync--start)
+       (eds-org-capture-setup-vulpea)
        (spy-on 'eds-org/read-category :and-return-value "Unexpected")
        (org-capture nil "m")
        (org-capture-finalize)
