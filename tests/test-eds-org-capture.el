@@ -25,6 +25,7 @@
          (vulpea-db-location (expand-file-name "vulpea.db" directory))
          (vulpea-db--connection nil)
          (vulpea-db-sync-directories (list directory))
+         (vulpea-db-autosync-mode nil)
          (org-id-method 'ts)
          (org-id-locations nil)
          (org-id-locations-file (expand-file-name "ids" directory))
@@ -39,7 +40,6 @@
          (org-capture-plist nil)
          (org-capture-current-plist nil)
          (org-capture-last-stored-marker (make-marker))
-         (eds-org-capture--vulpea-autosync-ready nil)
          (variables '(org-capture-templates org-roam-capture-templates
                       org-roam-capture-ref-templates vulpea-create-default-function))
          (defaults (mapcar (lambda (variable)
@@ -62,36 +62,32 @@
   (it "registers exact key sets and installs hooks idempotently"
     (eds-test-with-capture-directory
      (lambda (_directory)
-       (eds-org-capture-notify-ready 'org)
+       (eds-org-capture-setup-org)
        (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p"))
-       (eds-org-capture-notify-ready 'org-roam)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
+       (eds-org-capture-setup-org-roam)
        (expect (mapcar #'car org-roam-capture-templates)
                :to-equal '("d" "m" "t" "x" "i"))
        (expect (mapcar #'car org-roam-capture-ref-templates) :to-equal '("r" "T"))
        (expect org-roam-capture-new-node-hook :to-equal '(eds-org/ensure-capture-category))
-       (expect org-capture-before-finalize-hook :to-equal '(eds-org-capture-before-finalize))
-       (eds-org-capture-notify-ready 'vulpea-autosync)
-       (eds-org-capture-notify-ready 'vulpea-autosync)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p")))))
+       (expect org-capture-before-finalize-hook :to-equal '(eds-org-capture-before-finalize)))))
 
-  (it "keeps one Vulpea meeting entry when Org setup is reapplied"
+  (it "enables autosync after installing Vulpea defaults, idempotently"
     (eds-test-with-capture-directory
      (lambda (_directory)
-       (eds-org-capture-notify-ready 'org)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p"))
-       (eds-org-capture-notify-ready 'vulpea)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("t" "w" "p"))
-       (eds-org-capture-notify-ready 'vulpea-autosync)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))
-       (eds-org-capture-notify-ready 'org)
-       (expect (mapcar #'car org-capture-templates) :to-equal '("m" "t" "w" "p"))))))
+       (set-default 'vulpea-create-default-function nil)
+       (spy-on 'vulpea-db-sync--start :and-call-fake
+               (lambda () (expect vulpea-create-default-function :to-be-truthy)))
+       (eds-org-capture-setup-vulpea)
+       (eds-org-capture-setup-vulpea)
+       (expect 'vulpea-db-sync--start :to-have-been-called)
+       (expect (mapcar #'car org-capture-templates) :not :to-contain "m")))))
 
 (describe "eds-org-capture Org-roam lifecycle"
   (it "finalizes a new node with a prompted CATEGORY"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
        (spy-on 'eds-org/read-category :and-return-value "Research")
        (org-roam-capture- :keys "d" :node (org-roam-node-create :title "Research note"))
        (org-capture-finalize)
@@ -109,7 +105,7 @@
   (it "keeps an explicit file CATEGORY without prompting"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
        (let* ((file (expand-file-name "existing.org" directory))
               (id (org-id-new)))
          (with-temp-file file
@@ -129,7 +125,7 @@
   (it "stores a reference and applies URL tags during finalization"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org-roam)
+       (eds-org-capture-setup-org-roam)
        (spy-on 'eds-org/read-category :and-return-value "Work")
        (org-roam-protocol-open-ref
         '(:template "r" :title "Design - Confluence"
@@ -149,7 +145,8 @@
   (it "creates Note and Meeting files with distinct defaults"
     (eds-test-with-capture-directory
      (lambda (_directory)
-       (eds-org-capture-notify-ready 'vulpea)
+       (spy-on 'vulpea-db-sync--start)
+       (eds-org-capture-setup-vulpea)
        (dolist (title '("Ordinary note" "Project meeting"))
          (let* ((meeting (string-match-p "meeting" title))
                 (note (vulpea-create title)))
@@ -162,16 +159,13 @@
              (expect (vulpea-buffer-tags-get) :to-equal (if meeting '("meeting") nil))
              (when meeting (expect (buffer-string) :to-match "\\* Actions")))))))))
 
-(describe "eds-org-capture Vulpea meeting capture"
-  (it "finalizes Org's meeting template with explicit CATEGORY and consistent meeting tag"
+(describe "eds-org-capture Org-roam meeting capture"
+  (it "finalizes the meeting template with explicit CATEGORY, CREATED and meeting tag"
     (eds-test-with-capture-directory
      (lambda (directory)
-       (eds-org-capture-notify-ready 'org)
-       (eds-org-capture-notify-ready 'org-roam)
-       (eds-org-capture-notify-ready 'vulpea)
-       (eds-org-capture-notify-ready 'vulpea-autosync)
+       (eds-org-capture-setup-org-roam)
        (spy-on 'eds-org/read-category :and-return-value "Unexpected")
-       (org-capture nil "m")
+       (org-roam-capture- :keys "m" :node (org-roam-node-create :title "Weekly sync"))
        (org-capture-finalize)
        (expect 'eds-org/read-category :not :to-have-been-called)
        (let ((files (directory-files directory t "\\.org$")))
@@ -181,6 +175,7 @@
            (org-mode)
            (goto-char (point-min))
            (expect (eds-org/explicit-category) :to-equal "Meeting")
+           (expect (buffer-string) :to-match ":CREATED: [0-9]\\{4\\}-")
            (expect (vulpea-buffer-tags-get) :to-equal '("meeting"))
            (expect (buffer-string) :to-match "\\* Actions")))))))
 

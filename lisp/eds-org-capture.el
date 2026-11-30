@@ -38,6 +38,9 @@
 (require 'seq)
 (require 'subr-x)
 
+(defvar vulpea-db-autosync-mode)
+(declare-function vulpea-db-autosync-mode "vulpea-db-sync" (&optional arg))
+
 (defun eds-org/get-link-from-link (link)
   "Extract the URL from an org-roam LINK.
 
@@ -159,7 +162,6 @@ is active; otherwise use an empty body."
 
 (defun eds-org/maybe-add-filetags (key url)
   "Add capture tags based on template KEY and captured URL."
-  (message "Key: %s, URL: %s" key url)
   (when (equal key "r")
     (when-let* ((tags (cond
                       ((string-match-p "bbc.atlassian.net/browse" url) '("jira"))
@@ -175,22 +177,17 @@ is active; otherwise use an empty body."
   (eds-org/maybe-add-filetags (plist-get org-capture-plist :key)
                               (plist-get org-capture-plist :annotation)))
 
-(defvar eds-org-capture--vulpea-autosync-ready nil
-  "Whether Vulpea setup has enabled autosync for this session.")
-
-(defun eds-org-capture--register-org-templates ()
-  "Set the Org capture menu for the current readiness state."
+(defun eds-org-capture-setup-org ()
+  "Set the Org capture menu after configuring its file destinations."
   (setopt org-capture-templates
-          `(,@(when eds-org-capture--vulpea-autosync-ready
-                (list (eds-org-capture--meeting-template)))
-            ("t" "Todo" entry (file eds-org-index-file)
+          '(("t" "Todo" entry (file eds-org-index-file)
              "* TODO %?\n SCHEDULED: %t\n %a")
             ("w" "Work note" entry (file org-default-notes-file)
              "* %?\n %U\n %a")
             ("p" "Personal note" entry (file eds-org-personal-file)
              "* %?\n %U\n %a"))))
 
-(defun eds-org-capture--register-roam-templates ()
+(defun eds-org-capture-setup-org-roam ()
   "Register Org-roam capture policy after Org-roam loads."
   (add-hook 'org-roam-capture-new-node-hook #'eds-org/ensure-capture-category)
   (add-hook 'org-capture-before-finalize-hook #'eds-org-capture-before-finalize)
@@ -205,7 +202,11 @@ is active; otherwise use an empty body."
            :target
            (file+head
             "%<%Y%m%d%H%M%S>-${slug}.org"
-            ,(concat "#+title: ${title}"
+            ,(concat ":PROPERTIES:"
+                     "\n:CREATED: %<%FT%T%z>"
+                     "\n:CATEGORY: Meeting"
+                     "\n:END:"
+                     "\n#+title: ${title}"
                      "\n#+filetags: :meeting:"
                      "\n#+startup: content"
                      "\n* Actions\n"))
@@ -250,51 +251,21 @@ is active; otherwise use an empty body."
                      "\n#+startup: content"))
            :unnarrowed t))))
 
-(defun eds-org-capture--register-vulpea-defaults ()
-  "Register Vulpea note defaults after Vulpea loads."
+(defun eds-org-capture-setup-vulpea ()
+  "Install Vulpea note defaults and enable autosync after Vulpea setup."
   (setopt vulpea-create-default-function
           (lambda (title)
-            (list :file-name (format "%s_%s.org"
-                                     (format-time-string "%Y%m%d%H%M%S")
-                                     (vulpea-title-to-slug title))
-                  :tags (when (string-match-p "meeting" title)
-                            '("meeting"))
-                  :properties (if (string-match-p "meeting" title)
-                                  (list (cons "CREATED" (format-time-string "%FT%T%z"))
-                                        (cons "CATEGORY" "Meeting"))
-                                (list (cons "CREATED" (format-time-string "%FT%T%z"))
-                                      (cons "CATEGORY" "Note")))
-                  :body (if (string-match-p "meeting" title)
-                            "\n\n* Actions\n* Notes\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n"
-                          "\n")))))
-
-(defun eds-org-capture--meeting-template ()
-  "Return the Org capture template for a Vulpea meeting note."
-  '("m" "meeting" entry
-    (file (lambda ()
-            (vulpea-note-path
-             (vulpea-create
-              "Meeting notes"
-              nil
-              :tags '("meeting")
-              :properties (list (cons "CREATED" (format-time-string "%FT%T%z"))
-                                (cons "CATEGORY" "Meeting"))))))
-    "* Actions\n* Notes\n%u\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n%?"))
-
-(defun eds-org-capture-notify-ready (stage)
-  "Register capture policy for package setup STAGE without loading packages.
-Report `org' and `org-roam' from their package configuration.
-Report `vulpea' after configuring Vulpea but before enabling autosync,
-and `vulpea-autosync' after enabling autosync.  Org setup must precede
-Vulpea autosync setup.  Repeated notifications do not duplicate entries or hooks."
-  (pcase stage
-    ('org (eds-org-capture--register-org-templates))
-    ('org-roam (eds-org-capture--register-roam-templates))
-    ('vulpea (eds-org-capture--register-vulpea-defaults))
-    ('vulpea-autosync
-     (setq eds-org-capture--vulpea-autosync-ready t)
-     (eds-org-capture--register-org-templates))
-    (_ (error "Unknown capture setup stage: %S" stage))))
+            (let ((meeting (string-match-p "meeting" title)))
+              (list :file-name (format "%s_%s.org"
+                                       (format-time-string "%Y%m%d%H%M%S")
+                                       (vulpea-title-to-slug title))
+                    :tags (when meeting '("meeting"))
+                    :properties `(("CREATED" . ,(format-time-string "%FT%T%z"))
+                                  ("CATEGORY" . ,(if meeting "Meeting" "Note")))
+                    :body (if meeting
+                              "\n\n* Actions\n* Notes\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n"
+                            "\n")))))
+  (vulpea-db-autosync-mode +1))
 
 (provide 'eds-org-capture)
 ;;; eds-org-capture.el ends here
