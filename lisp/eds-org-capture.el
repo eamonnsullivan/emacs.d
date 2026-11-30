@@ -162,7 +162,6 @@ is active; otherwise use an empty body."
 
 (defun eds-org/maybe-add-filetags (key url)
   "Add capture tags based on template KEY and captured URL."
-  (message "Key: %s, URL: %s" key url)
   (when (equal key "r")
     (when-let* ((tags (cond
                       ((string-match-p "bbc.atlassian.net/browse" url) '("jira"))
@@ -252,27 +251,20 @@ is active; otherwise use an empty body."
                      "\n#+startup: content"))
            :unnarrowed t))))
 
-(defun eds-org-capture--register-vulpea-defaults ()
-  "Register Vulpea note defaults after Vulpea loads."
-  (setopt vulpea-create-default-function
-          (lambda (title)
-            (list :file-name (format "%s_%s.org"
-                                     (format-time-string "%Y%m%d%H%M%S")
-                                     (vulpea-title-to-slug title))
-                  :tags (when (string-match-p "meeting" title)
-                            '("meeting"))
-                  :properties (if (string-match-p "meeting" title)
-                                  (list (cons "CREATED" (format-time-string "%FT%T%z"))
-                                        (cons "CATEGORY" "Meeting"))
-                                (list (cons "CREATED" (format-time-string "%FT%T%z"))
-                                      (cons "CATEGORY" "Note")))
-                  :body (if (string-match-p "meeting" title)
-                            "\n\n* Actions\n* Notes\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n"
-                          "\n")))))
-
 (defun eds-org-capture-setup-vulpea ()
   "Install Vulpea note defaults and enable autosync after Vulpea setup."
-  (eds-org-capture--register-vulpea-defaults)
+  (setopt vulpea-create-default-function
+          (lambda (title)
+            (let ((meeting (string-match-p "meeting" title)))
+              (list :file-name (format "%s_%s.org"
+                                       (format-time-string "%Y%m%d%H%M%S")
+                                       (vulpea-title-to-slug title))
+                    :tags (when meeting '("meeting"))
+                    :properties `(("CREATED" . ,(format-time-string "%FT%T%z"))
+                                  ("CATEGORY" . ,(if meeting "Meeting" "Note")))
+                    :body (if meeting
+                              "\n\n* Actions\n* Notes\n- [[id:6D43870C-DBA0-4E2D-88D9-3D25BB693FD9][meetings]]\n"
+                            "\n")))))
   (vulpea-db-autosync-mode +1))
 
 (provide 'eds-org-capture)
