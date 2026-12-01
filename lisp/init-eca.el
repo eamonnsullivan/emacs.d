@@ -35,6 +35,8 @@
   :straight (:host github :repo "editor-code-assistant/eca-emacs")
   :commands (eca)
   :config
+  (when (not (eq system-type 'gnu/linux))
+    (setq eds-eca-sandbox 'none))
   (pcase eds-eca-sandbox
     ('eca-bwrap
      (setq eca-custom-command '("/home/eamonn/bin/eca-bwrap" "server")))
