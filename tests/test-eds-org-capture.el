@@ -139,7 +139,25 @@
            (expect (buffer-string) :to-match (regexp-quote "#+title: Design\n"))
            (expect (buffer-string) :to-match "Selected text")
            (expect (vulpea-buffer-tags-get) :to-contain "confluence")
-           (expect (vulpea-buffer-tags-get) :to-contain "reference")))))))
+           (expect (vulpea-buffer-tags-get) :to-contain "reference"))))))
+
+  (it "preserves quotes in a protocol reference title and selection"
+    (eds-test-with-capture-directory
+     (lambda (directory)
+       (eds-org-capture-setup-org-roam)
+       (spy-on 'eds-org/read-category :and-return-value "Research")
+       (let ((title "Objections to \"AI\" - Eugen Rochko")
+             (body "Selected \"text\"\nSecond line."))
+         (org-roam-protocol-open-ref
+          (list :template "r" :title title :ref "https://eugenrochko.com/robots"
+                :body body))
+         (org-capture-finalize)
+         (let ((files (directory-files directory t "\\.org$")))
+           (expect (length files) :to-equal 1)
+           (with-temp-buffer
+             (insert-file-contents (car files))
+             (expect (buffer-string) :to-match (regexp-quote (concat "#+title: " title "\n")))
+             (expect (buffer-string) :to-match (regexp-quote body)))))))))
 
 (describe "eds-org-capture Vulpea lifecycle"
   (it "creates Note and Meeting files with distinct defaults"

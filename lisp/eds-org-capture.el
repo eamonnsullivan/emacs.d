@@ -238,10 +238,12 @@ is active; otherwise use an empty body."
            (file+head
             "%<%Y%m%d%H%M%S>-${slug}.org"
             "%(concat \"#+title: \"
-                      (eds-org/remove-title-boilerplate \"${title}\")
+                      (eds-org/remove-title-boilerplate
+                       (org-roam-node-title org-roam-capture--node))
                       \"\n#+filetags: :reference:\"
-                      \"\n#+startup: content\n\"
-                      \"\n${body}\n\")")
+                      \"\n#+startup: content\n\n\"
+                      (or (plist-get org-roam-capture--info :body) \"\")
+                      \"\n\")")
            :unnarrowed t)
           ("T" "ref" entry "* TODO %?\n%t\n\n${body}\n"
            :target
