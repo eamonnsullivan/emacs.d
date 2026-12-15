@@ -113,11 +113,17 @@
           org-fold-catch-invisible-edits 'smart
           org-startup-folded 'content
           org-todo-keywords '((sequence "TODO(t)" "IN_PROGRESS(p)" "|" "DONE(d)" "SKIPPED(k)" "CANCELLED(c)"))
-          org-agenda-custom-commands '(("ha" tags-todo "homeautomation|home-it")
-                                       ("hg" tags-todo "gardening")
-                                       ("pt" tags-todo "personal")
-                                       ("ps" tags-todo "shopping")
-                                       ("ww" tags-todo "work")))
+          org-agenda-custom-commands '(("c" . "My Custom Agendas")
+                                       ("ch" tags-todo "homeautomation|home-it")
+                                       ("cg" tags-todo "gardening")
+                                       ("cp" tags-todo "personal")
+                                       ("cs" tags-todo "shopping")
+                                       ("cu" "Unscheduled TODO"
+                                        ((todo ""
+                                               ((org-agenda-overriding-header "\nUnscheduled TODO")
+                                                (org-agenda-skip-function '(org-agenda-skip-entry-if 'timestamp)))))
+                                        nil
+                                        nil)))
   (eds-org-capture-setup-org)
   (add-to-list 'org-modules 'org-timer)
   (add-hook 'org-clock-in-hook (lambda ()
@@ -146,9 +152,9 @@
 
   (define-key org-roam-mode-map [mouse-1] #'org-roam-visit-thing)
   (setopt org-roam-directory (eds-org/get-org-directory)
-        org-roam-completion-everywhere nil
-        org-roam-graph-executable "dot"
-        org-roam-node-display-template (concat "${title:*} " (propertize "${tags:10}" 'face 'org-tag)))
+          org-roam-completion-everywhere nil
+          org-roam-graph-executable "dot"
+          org-roam-node-display-template (concat "${title:*} " (propertize "${tags:10}" 'face 'org-tag)))
 
   (when (eq system-type 'darwin)
     (setopt org-roam-graph-viewer "/Applications/Firefox.app/Contents/MacOS/firefox"))

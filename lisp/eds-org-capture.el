@@ -211,7 +211,7 @@ is active; otherwise use an empty body."
                      "\n#+startup: content"
                      "\n* Actions\n"))
            :unnarrowed t)
-          ("t" "todo" entry "* TODO %?\n%t\n"
+          ("t" "todo" entry "* TODO %?\n%u\n"
            :target (file+head
                     "%<%Y%m%d%H%M%S>-${slug}.org"
                     ,(concat "#+title: ${title}"
