@@ -11,7 +11,7 @@ Style rules (quick):
 - Use `use-package` + `:straight t` for package config; do not use `package.el`.
 - Use `setopt` for defcustoms; use `setq` for ordinary vars.
 - Naming: config modules `init-*.el`, libraries `eds-*.el`, tests `tests/test-eds-*.el`.
-- Functions/vars: hyphen-separated names, prefix public helpers with `eds-`.
+- Functions/vars: hyphenate words within names. Follow the module's existing namespace convention; `/` is valid between namespace and name (e.g. `eds-blog/start-blog-post`). Prefix public helpers with `eds-`.
 - Error handling: prefer `condition-case` for recoverable errors; signal programmer errors.
 - Tests: Buttercup tests, keep each file focused on one eds-*.el library.
 
