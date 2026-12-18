@@ -35,17 +35,81 @@
 
 (require 'eds-utils)
 (require 'json)
+(require 'seq)
 (require 'subr-x)
 (require 'widget)
 (require 'wid-edit)
 
 (declare-function magit-run-git "magit-process" (&rest args))
 
-(defun eds-blog/insert-skeleton-blog-post (title &optional author)
+(defun eds-blog/post-url-regexp (slug)
+  "Return a regexp matching a post URL line for SLUG."
+  (format "^url:[ \t]*[\"']?/posts/%s/?[\"']?[ \t]*$"
+          (regexp-quote slug)))
+
+(defun eds-blog/main-posts ()
+  "Return a pair of post paths and URL lines from `main' in this project."
+  (with-temp-buffer
+    (unless (eql 0 (process-file "git" nil '(t nil) nil
+                                 "ls-tree" "-r" "-t" "--name-only" "-z"
+                                 "main" "--" "content/posts"))
+      (user-error "Could not list posts on main in %s" default-directory))
+    (let ((paths (split-string (buffer-string) "\0" t)))
+      (erase-buffer)
+      (pcase (process-file "git" nil '(t nil) nil
+                           "grep" "-I" "-h" "--no-line-number" "--no-column"
+                           "--no-color" "-e" "^url:" "main" "--"
+                           "content/posts/*.md")
+        (0 (cons paths (buffer-string)))
+        (1 (cons paths "")) ; No matching URL lines.
+        (_ (user-error "Could not read post URLs on main in %s"
+                       default-directory))))))
+
+(defun eds-blog/slug-taken-p (project slug)
+  "Return non-nil if SLUG is already used by a post in PROJECT.
+SLUG is taken when `content/posts/SLUG.md' or a `content/posts/SLUG'
+directory exists, or when any Markdown file under `content/posts' has
+a front matter `url' of `/posts/SLUG/' (with or without the trailing
+slash or quotes)."
+  (let* ((posts-dir (expand-file-name "content/posts" project))
+         (url-regexp (eds-blog/post-url-regexp slug)))
+    (and (file-directory-p posts-dir)
+         (or (file-exists-p (expand-file-name (concat slug ".md") posts-dir))
+             (file-directory-p (expand-file-name slug posts-dir))
+             (seq-some
+              (lambda (file)
+                (with-temp-buffer
+                  ;; Front matter is at the top, so no need to read it all.
+                  (insert-file-contents file nil 0 4096)
+                  (goto-char (point-min))
+                  (re-search-forward url-regexp nil t)))
+              (directory-files-recursively posts-dir "\\.md\\'"))))))
+
+(defun eds-blog/unique-slug (project title &optional main-posts)
+  "Return a slug for TITLE that is not yet used by a post in PROJECT.
+Also check MAIN-POSTS, when supplied, as returned by `eds-blog/main-posts'.
+Start with the plain slug and append -2, -3 and so on until it is free."
+  (let* ((base (eds-utils/process-title title))
+         (slug base)
+         (n 1))
+    (while (or (eds-blog/slug-taken-p project slug)
+               (and main-posts
+                    (let ((path (concat "content/posts/" slug)))
+                      (or (member (concat path ".md") (car main-posts))
+                          (member path (car main-posts))
+                          (string-match-p (eds-blog/post-url-regexp slug)
+                                          (cdr main-posts))))))
+      (setq n (1+ n)
+            slug (format "%s-%d" base n)))
+    slug))
+
+(defun eds-blog/insert-skeleton-blog-post (title &optional author slug)
   "Insert Hugo front matter for a blog post with TITLE.
-When AUTHOR is non-nil and non-empty, include it in the post metadata."
+When AUTHOR is non-nil and non-empty, include it in the post metadata.
+When SLUG is non-nil, use it for the post URL instead of one derived
+from TITLE."
   (let* ((date (format-time-string "%Y-%m-%d"))
-         (slug (eds-utils/process-title title))
+         (slug (or slug (eds-utils/process-title title)))
          (url (format "/posts/%s/" slug)))
     (goto-char (point-min))
     (insert (format "---\ntitle: %s\ndate: \"%sT00:00:00+00:00\"\nurl: %s\n%s"
@@ -59,22 +123,27 @@ When AUTHOR is non-nil and non-empty, include it in the post metadata."
 
 (defun eds-blog/start-blog-post (project title &optional author)
   "Create a new post for PROJECT with TITLE and today's date on a new branch.
-When AUTHOR is non-nil and non-empty, include it in the post metadata."
+When AUTHOR is non-nil and non-empty, include it in the post metadata.
+If the slug derived from TITLE is used in the working tree or on `main',
+append -2, -3 and so on, and use the chosen slug in the filename, branch
+and URL."
   (unless (fboundp 'magit-run-git)
     (require 'magit))
-  (let* ((title-name (eds-utils/process-title title))
-         (branch (concat (format-time-string "%Y-%m-%d") "-" title-name))
-         (filename (concat project "/content/posts/" title-name ".md"))
-         (default-directory (file-name-as-directory (expand-file-name project))))
+  (let* ((project (expand-file-name project))
+         (default-directory (file-name-as-directory project))
+         (slug (eds-blog/unique-slug project title (eds-blog/main-posts)))
+         (branch (concat (format-time-string "%Y-%m-%d") "-" slug))
+         (filename (expand-file-name (concat "content/posts/" slug ".md")
+                                     project)))
     ;; Run synchronously, with `default-directory' bound to the project.
     ;; The async Magit commands refresh from a process sentinel after this
     ;; binding has gone, which fails with "Not inside Git repository".
     (unless (eql 0 (magit-run-git "checkout" "-b" branch "main"))
       (user-error "Could not create branch %s in %s" branch project))
+    (when (or (file-exists-p filename) (file-symlink-p filename))
+      (user-error "Post already exists after checkout: %s" filename))
     (find-file filename)
-    (if (and author (not (string-empty-p author)))
-        (eds-blog/insert-skeleton-blog-post title author)
-      (eds-blog/insert-skeleton-blog-post title))
+    (eds-blog/insert-skeleton-blog-post title author slug)
     (save-buffer)))
 
 (defun eds/launch-blog-ux ()

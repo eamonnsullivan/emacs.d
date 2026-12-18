@@ -51,9 +51,19 @@
       (cl-letf (((symbol-function 'format-time-string)
                  (lambda (&rest _) "2026-03-19")))
         (eds-blog/insert-skeleton-blog-post "Personal News" "")
-        (expect (buffer-string) :not :to-match "author:")))))
+        (expect (buffer-string) :not :to-match "author:"))))
+
+  (it "uses an explicit slug for the URL instead of the title"
+    (with-temp-buffer
+      (cl-letf (((symbol-function 'format-time-string)
+                 (lambda (&rest _) "2026-03-19")))
+        (eds-blog/insert-skeleton-blog-post "An Example" nil "an-example-2")
+        (expect (buffer-string) :to-match "url: \"/posts/an-example-2/\"")))))
 
 (describe "eds-blog/start-blog-post"
+  (before-each
+    (spy-on 'eds-blog/main-posts :and-return-value (cons nil "")))
+
   (it "loads Magit when its Git runner is undefined"
     (spy-on 'find-file)
     (spy-on 'eds-blog/insert-skeleton-blog-post)
@@ -82,7 +92,8 @@
       (let* ((expected-branch (concat (format-time-string "%Y-%m-%d") "-my-first-blog-post"))
              (expected-filename (concat project "/content/posts/" "my-first-blog-post.md")))
         (expect 'find-file :to-have-been-called-with expected-filename)
-        (expect 'eds-blog/insert-skeleton-blog-post :to-have-been-called-with title)
+        (expect 'eds-blog/insert-skeleton-blog-post
+                :to-have-been-called-with title nil "my-first-blog-post")
         (expect 'save-buffer :to-have-been-called)
         (expect 'magit-run-git :to-have-been-called-with
                 "checkout" "-b" expected-branch "main"))))
@@ -104,7 +115,160 @@
       (spy-on 'magit-run-git :and-return-value 0)
       (eds-blog/start-blog-post project title author)
       (expect 'eds-blog/insert-skeleton-blog-post
-              :to-have-been-called-with title author))))
+              :to-have-been-called-with title author "my-first-blog-post")))
+
+  (it "appends a suffix to the file, branch and URL when the slug is taken"
+    (let ((project (make-temp-file "eds-blog-" t)))
+      (unwind-protect
+          (progn
+            (make-directory (expand-file-name "content/posts" project) t)
+            (write-region "old" nil
+                          (expand-file-name "content/posts/an-example.md" project))
+            (spy-on 'find-file)
+            (spy-on 'save-buffer)
+            (spy-on 'magit-run-git :and-return-value 0)
+            (spy-on 'eds-blog/insert-skeleton-blog-post)
+            (eds-blog/start-blog-post project "An Example")
+            (expect 'find-file :to-have-been-called-with
+                    (concat project "/content/posts/an-example-2.md"))
+            (expect 'magit-run-git :to-have-been-called-with
+                    "checkout" "-b"
+                    (concat (format-time-string "%Y-%m-%d") "-an-example-2")
+                    "main")
+            (expect 'eds-blog/insert-skeleton-blog-post
+                    :to-have-been-called-with "An Example" nil "an-example-2"))
+        (delete-directory project t)))))
+
+(describe "eds-blog/start-blog-post with a Git repository"
+  (let (project)
+    (before-each
+      (setq project (make-temp-file "eds-blog-git-" t))
+      (let ((default-directory (file-name-as-directory project)))
+        (spy-on 'magit-run-git :and-call-fake
+                (lambda (&rest args)
+                  (apply #'process-file "git" nil nil nil args)))
+        (expect (magit-run-git "init" "-b" "main") :to-equal 0)
+        (expect (magit-run-git "config" "user.name" "Blog Test") :to-equal 0)
+        (expect (magit-run-git "config" "user.email" "blog-test@example.com") :to-equal 0)
+        (expect (magit-run-git "config" "commit.gpgsign" "false") :to-equal 0)
+        (make-directory (expand-file-name "content/posts" project) t)))
+
+    (after-each
+      (dolist (buffer (buffer-list))
+        (let ((filename (buffer-file-name buffer)))
+          (when (and filename (file-in-directory-p filename project))
+            (kill-buffer buffer))))
+      (delete-directory project t))
+
+    (it "skips filename and URL collisions that exist only on main"
+      (let* ((default-directory (file-name-as-directory project))
+             (original "---\ntitle: Original\n---\nOriginal body.\n")
+             (legacy "---\nurl: \"/posts/an-example-2/\"\n---\nLegacy body.\n")
+             (original-path "content/posts/an-example.md")
+             (legacy-path "content/posts/nested/legacy.md")
+             (new-path "content/posts/an-example-3.md"))
+        (make-directory "content/posts/nested")
+        (write-region original nil original-path)
+        (write-region legacy nil legacy-path)
+        (expect (magit-run-git "add" "content/posts") :to-equal 0)
+        (expect (magit-run-git "commit" "-m" "Add existing posts") :to-equal 0)
+        (expect (magit-run-git "checkout" "-b" "older") :to-equal 0)
+        (expect (magit-run-git "rm" "-r" "content/posts") :to-equal 0)
+        (expect (magit-run-git "commit" "-m" "Remove posts on older branch") :to-equal 0)
+        (expect (file-exists-p original-path) :to-be nil)
+        (save-current-buffer
+          (eds-blog/start-blog-post project "An Example"))
+        (expect (file-exists-p new-path) :to-be-truthy)
+        (dolist (post (list (cons original-path original)
+                            (cons legacy-path legacy)))
+          (with-temp-buffer
+            (insert-file-contents (car post))
+            (expect (buffer-string) :to-equal (cdr post))))
+        (with-temp-buffer
+          (insert-file-contents new-path)
+          (expect (buffer-string) :to-match "url: \"/posts/an-example-3/\""))
+        (with-temp-buffer
+          (expect (process-file "git" nil t nil "branch" "--show-current")
+                  :to-equal 0)
+          (expect (string-trim (buffer-string))
+                  :to-equal (concat (format-time-string "%Y-%m-%d")
+                                    "-an-example-3")))))
+
+    (it "refuses to open a file that appears during checkout"
+      (let ((path (expand-file-name "content/posts/an-example.md" project)))
+        (spy-on 'eds-blog/main-posts :and-return-value (cons nil ""))
+        (spy-on 'magit-run-git :and-call-fake
+                (lambda (&rest _)
+                  (write-region "Original body." nil path)
+                  0))
+        (spy-on 'find-file)
+        (expect (eds-blog/start-blog-post project "An Example")
+                :to-throw 'user-error)
+        (expect 'find-file :not :to-have-been-called)
+        (with-temp-buffer
+          (insert-file-contents path)
+          (expect (buffer-string) :to-equal "Original body."))))))
+
+(describe "eds-blog/slug-taken-p"
+  (let (project)
+    (before-each
+      (setq project (make-temp-file "eds-blog-" t))
+      (make-directory (expand-file-name "content/posts" project) t))
+    (after-each
+      (delete-directory project t))
+
+    (it "is nil when the posts directory does not exist"
+      (expect (eds-blog/slug-taken-p "/mock/project" "an-example") :to-be nil))
+
+    (it "is nil when nothing uses the slug"
+      (write-region "---\ntitle: x\nurl: \"/posts/other/\"\n---\n" nil
+                    (expand-file-name "content/posts/other.md" project))
+      (expect (eds-blog/slug-taken-p project "an-example") :to-be nil))
+
+    (it "is true when a file has the slug as its name"
+      (write-region "x" nil (expand-file-name "content/posts/an-example.md" project))
+      (expect (eds-blog/slug-taken-p project "an-example") :to-be-truthy))
+
+    (it "is true when a directory has the slug as its name"
+      (make-directory (expand-file-name "content/posts/an-example" project))
+      (expect (eds-blog/slug-taken-p project "an-example") :to-be-truthy))
+
+    (it "is true when another file's front matter url uses the slug"
+      (write-region "---\ntitle: Old\nurl: \"/posts/an-example/\"\n---\n" nil
+                    (expand-file-name "content/posts/2020-old-name.md" project))
+      (expect (eds-blog/slug-taken-p project "an-example") :to-be-truthy))
+
+    (it "matches an unquoted url without a trailing slash"
+      (write-region "---\nurl: /posts/an-example\n---\n" nil
+                    (expand-file-name "content/posts/old.md" project))
+      (expect (eds-blog/slug-taken-p project "an-example") :to-be-truthy))
+
+    (it "does not match a url that merely starts with the slug"
+      (write-region "---\nurl: \"/posts/an-example-extra/\"\n---\n" nil
+                    (expand-file-name "content/posts/old.md" project))
+      (expect (eds-blog/slug-taken-p project "an-example") :to-be nil))))
+
+(describe "eds-blog/unique-slug"
+  (let (project)
+    (before-each
+      (setq project (make-temp-file "eds-blog-" t))
+      (make-directory (expand-file-name "content/posts" project) t))
+    (after-each
+      (delete-directory project t))
+
+    (it "returns the plain slug when free"
+      (expect (eds-blog/unique-slug project "An Example") :to-equal "an-example"))
+
+    (it "appends -2 when the plain slug is taken"
+      (write-region "x" nil (expand-file-name "content/posts/an-example.md" project))
+      (expect (eds-blog/unique-slug project "An Example") :to-equal "an-example-2"))
+
+    (it "keeps counting until a free slug is found"
+      (write-region "x" nil (expand-file-name "content/posts/an-example.md" project))
+      (write-region "x" nil (expand-file-name "content/posts/an-example-2.md" project))
+      (write-region "---\nurl: \"/posts/an-example-3/\"\n---\n" nil
+                    (expand-file-name "content/posts/legacy.md" project))
+      (expect (eds-blog/unique-slug project "An Example") :to-equal "an-example-4"))))
 
 (describe "eds-blog/start-personal-blog-post"
   (it "passes title and author to the personal blog project"
