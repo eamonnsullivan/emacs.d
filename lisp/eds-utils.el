@@ -36,27 +36,6 @@
 
 (require 'eds-org)
 
-(defun eds-utils/extract-jira-ticket (input)
-  "Extract a jira ticket from INPUT, or some other well-known prefixes."
-  (cond
-   ((string-match "[A-Za-z]+-[0-9]+" input) (upcase (match-string 0 input)))
-   ((string-match "^innovation+" input) "INNOVATION-DAY")
-   ((string-match "^cop-" input) "COP-DAY")
-   (t "NO-TICKET")))
-
-;;;###autoload
-(defun eds-utils/insert-git-branch-name ()
-  "Insert the current git branch name at point, surrounded by square brackets.
-We use this to make the jira tickets easy to spot in the commit messages."
-  (interactive)
-  (when eds-insert-branch-name-p
-    (setopt eds-insert-branch-name-p nil)
-    (insert
-     "["
-     (eds-utils/extract-jira-ticket
-      (magit-get-current-branch))
-     "] ")))
-
 ;;;###autoload
 (defun eds-utils/kill-word (arg)
   "Delete chars forward until the end of a word. With ARG, do this that many times."

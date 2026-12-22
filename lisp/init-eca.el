@@ -28,7 +28,7 @@
 ;; along with this programme.  If not, see <https://www.gnu.org/licenses/>.
 
 ;;; Code:
-(defvar eds-eca-sandbox 'eca-bwrap
+(defvar eds-eca-sandbox 'none
   "Sandbox wrapper to use when ECA is configured. Use `eca-bwrap' or `eca-sbx' to select a wrapper, or `none' to leave ECA unsandboxed.")
 
 (use-package eca

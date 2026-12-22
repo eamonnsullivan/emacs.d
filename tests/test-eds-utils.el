@@ -126,42 +126,6 @@
     (expect (eds-utils/filter-for-regex "foo" '("baz" "hello"))
             :to-be nil)))
 
-(describe "eds-utils/eds-insert-git-branch-name"
-  :var (magit-get-current-branch
-        y-or-n-p)
-  (before-each
-    (setq eds-insert-branch-name-p t))
-  (after-each
-    (setq eds-insert-branch-name-p nil))
-
-  (it "it extracts the jira ticket from the branch"
-    (spy-on 'magit-get-current-branch
-            :and-return-value "feature/ABC-123-new-feature")
-    (spy-on 'y-or-n-p :and-return-value nil)
-    (with-temp-buffer
-      (let ((initial-point (point)))
-        (eds-utils/insert-git-branch-name)
-        (expect (buffer-string) :to-equal "[ABC-123] ")
-        (expect (point) :to-equal (+ initial-point 10))
-        (expect eds-insert-branch-name-p :to-be nil)))))
-
-(describe "eds-utils/extract-jira-ticket"
-  (it "extracts things that look like a ticket"
-    (expect (eds-utils/extract-jira-ticket "feature/ABC-123-some-feature") :to-equal "ABC-123")
-    (expect (eds-utils/extract-jira-ticket "PROJECT-123-some-feature") :to-equal "PROJECT-123")
-    (expect (eds-utils/extract-jira-ticket "ABC-4567-fix-bug") :to-equal "ABC-4567")
-    (expect (eds-utils/extract-jira-ticket "XYZ-89-another-task") :to-equal "XYZ-89"))
-  (it "ignores case when spotting a ticket"
-    (expect (eds-utils/extract-jira-ticket "passports-123") :to-equal "PASSPORTS-123")
-    (expect (eds-utils/extract-jira-ticket "PassPorts-123") :to-equal "PASSPORTS-123"))
-  (it "return INNOVATION-DAY with things that start with 'innovation'"
-    (expect (eds-utils/extract-jira-ticket "Innovation-Day") :to-equal "INNOVATION-DAY")
-    (expect (eds-utils/extract-jira-ticket "innovation-day-something") :to-equal "INNOVATION-DAY"))
-  (it "returns COP-DAY for strings that start with 'cop-day"
-    (expect (eds-utils/extract-jira-ticket "cop-day-something") :to-equal "COP-DAY"))
-  (it "returns NO-TICKET when no ticket is found"
-    (expect (eds-utils/extract-jira-ticket "not-a-jira-ticket") :to-equal "NO-TICKET")))
-
 (describe "eds-utils/restart-emacs"
   (it "requests a native restart after confirmation"
     (let ((kill-emacs-hook nil)
