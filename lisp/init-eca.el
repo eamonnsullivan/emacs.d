@@ -28,15 +28,13 @@
 ;; along with this programme.  If not, see <https://www.gnu.org/licenses/>.
 
 ;;; Code:
-(defvar eds-eca-sandbox 'none
+(defvar eds-eca-sandbox 'eca-bwrap
   "Sandbox wrapper to use when ECA is configured. Use `eca-bwrap' or `eca-sbx' to select a wrapper, or `none' to leave ECA unsandboxed.")
 
 (use-package eca
   :straight (:host github :repo "editor-code-assistant/eca-emacs")
   :commands (eca)
   :config
-  (when (not (eq system-type 'gnu/linux))
-    (setq eds-eca-sandbox 'none))
   (pcase eds-eca-sandbox
     ('eca-bwrap
      (setq eca-custom-command '("/home/eamonn/bin/eca-bwrap" "server")))
