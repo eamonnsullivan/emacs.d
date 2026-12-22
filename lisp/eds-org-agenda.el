@@ -26,7 +26,7 @@
   "Maintain Org agenda eligibility."
   :group 'org-agenda)
 
-(defcustom eds-org-agenda-explicit-files '("calendar.org")
+(defcustom eds-org-agenda-explicit-files '("calendar.org" "sunrise-sunset.org")
   "Files always eligible for agenda inclusion.
 Relative paths are resolved beneath `eds-org/get-org-directory'."
   :type '(repeat file)
