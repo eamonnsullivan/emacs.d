@@ -46,5 +46,23 @@
     ('none (setq agent-shell-command-prefix nil))
     (_ (error "Unrecognised eds-agent-shell-sandbox: %S" eds-agent-shell-sandbox))))
 
+(straight-use-package
+ '(agent-ui :host github :repo "smyrgeorge/agent-ui"
+            :files (:defaults "bin" "skills" "assets")))
+
+(use-package agent-ui
+  :straight t
+  :after agent-shell
+  :config
+  (require 'server)
+  (unless (server-running-p)
+    (server-start))
+  (agent-ui-mode 1))
+
+(use-package agent-shell-org-config
+  :straight (:host github :repo "lllShamanlll/agent-shell-org-config")
+  :after agent-shell
+  :demand t)
+
 (provide 'init-agent-shell)
 ;;; init-agent-shell.el ends here
