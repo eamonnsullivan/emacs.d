@@ -215,7 +215,7 @@
                                          ef-owl
                                          ef-bio
                                          ef-dark))))
-  (circadian-setup))
+  (eds-appearance-circadian-setup))
 
 
 (defun disable-all-themes ()
@@ -238,7 +238,7 @@
 
     (if (not (find-font (font-spec :name "Aporetic Sans Mono")))
         (message "Font Aporetic Sans Mono not found, using default font settings"))
-    (circadian-setup)))
+    (eds-appearance-circadian-setup)))
 
 (global-set-key (kbd "C-<f5>") 'modus-themes-load-random-dark)
 (global-set-key (kbd "C-<f6>") 'modus-themes-load-random-light)

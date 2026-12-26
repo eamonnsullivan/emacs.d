@@ -99,9 +99,6 @@
   (completion-eager-update t)               ;; EMACS-31
   (completion-eager-display 'auto)          ;; EMACS-31
   (minibuffer-visible-completions 'up-down) ;; EMACS-31
-  (calendar-latitude 51.5)
-  (calendar-longitude -0.12)
-  (calendar-location-name "London, England")
   (show-paren-delay 0)
   (show-paren-style 'mixed)
   (font-lock-maximum-decoration t)
